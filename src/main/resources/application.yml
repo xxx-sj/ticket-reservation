@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: ticket-reservation
+  datasource:
+    url: jdbc:mysql://localhost:3306/ticket_reservation?useSSL=false&serverTimezone=UTC&characterEncoding=UTF-8
+    username: app
+    password: app
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+    open-in-view: false
+    show-sql: false
+
+server:
+  port: 8080
