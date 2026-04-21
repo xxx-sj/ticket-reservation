@@ -108,7 +108,7 @@ src/main/java/com/<org>/ticketreservation/
 | JVM 프로파일 | JFR | async-profiler는 필요 시점에 추가 판단. |
 | 컨테이너 | Docker Compose | 로컬 충분. |
 | CI | GitHub Actions | 무료, 간단. |
-| API 에러 | RFC 7807 (Problem Details) | 일관된 포맷. |
+| API 에러 | 공통 응답 `{status, code, message, errors?}` + `ErrorCode` enum + `BusinessException` | 한국 실무 관행. RFC 7807(Problem Details)은 도입 보류 — MVP 수준에선 커스텀 포맷이 프론트엔드 UX(필드별 에러)와 더 잘 맞음. |
 
 ### 보류/이후 결정
 - **Kafka**: Redis Stream 한계 측정 후 cycle 6에서 도입 판단 (마이그레이션 POC 옵션).
@@ -176,14 +176,14 @@ Reservation
 - Request: `{ "userId": "...", "quantity": N }`
 - 동작: 재고 체크 → `availableStock` 감소 → `Reservation(PENDING)` 생성
 - 트랜잭션: 단일, **락 없음** (의도적 — 사이클 1에서 해결)
-- 재고 부족 시 RFC 7807 형식 4xx 응답
+- 재고 부족 시 공통 에러 포맷 4xx 응답 (`{status, code: "D001", message}`)
 
 ### 8.4 테스트 (3종)
 
 | 유형 | 내용 |
 |------|------|
 | 통합 (정상) | Testcontainers + MySQL, 정상 예약 1건 |
-| 통합 (예외) | 재고 부족 → 4xx + RFC 7807 |
+| 통합 (예외) | 재고 부족 → 4xx + 공통 에러 포맷 (+ 404/400 케이스 같이 검증) |
 | **동시성 재현** | `CountDownLatch`로 100 스레드 동시 요청 → **오버셀 발생 확인**. 이 테스트가 "실패 재현으로 성공"하는 것이 MVP 완료 조건 |
 
 > ArchUnit은 도메인 패키지가 늘어나는 Cycle 1+에서 도입한다 (§5 참조).
@@ -195,7 +195,7 @@ Reservation
 - Spring Boot 3.3 + Java 21 + Gradle Kotlin DSL
 - Docker Compose: MySQL + Redis (Redis는 설치만, MVP에선 사용 안 함)
 - GitHub Actions CI: `./gradlew test` 자동 실행
-- RFC 7807 공통 예외 핸들러
+- 공통 예외 핸들러 (`ErrorCode` enum + `BusinessException` 추상 + `GlobalExceptionHandler`)
 
 ### 8.6 MVP DoD (오늘 기준)
 - [ ] `POST /api/drops/{dropId}/reservations` 동작 (수동 curl 확인)
