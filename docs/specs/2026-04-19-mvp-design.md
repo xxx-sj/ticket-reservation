@@ -44,7 +44,7 @@
 
 | # | 주제 | 핵심 내용 |
 |---|------|-----------|
-| 0 | **MVP + 오버셀 재현** | Spring Boot + JPA 스캐폴딩, DropItem/Reservation 엔티티, 예약 API, ArchUnit 의존성 규칙, CI. **락 없이 오버셀 재현 테스트로 사이클 1의 시작점 선언**. |
+| 0 | **MVP + 오버셀 재현** | Spring Boot + JPA 스캐폴딩, DropItem/Reservation 엔티티, 예약 API, CI. **락 없이 오버셀 재현 테스트로 사이클 1의 시작점 선언**. (ArchUnit은 Cycle 1+로 연기 — §5 참조) |
 | 1 | 동시성 | JPA 낙관적 락 / 비관적 락 / Redis 분산락 3종 비교. 트랜잭션 격리 수준 실험. |
 | 2 | 쿼리/인덱스 | 대량 시드(현실적 80/20 분포) → slow query → 인덱스 설계 → HikariCP 튜닝. |
 | 3 | 캐시/MQ/장애 대응 | Redis 캐시(재고 조회) + Redis Stream Outbox + 결제 Mock + **멱등성(Idempotency-Key)** + Toxiproxy 장애 주입 + 서킷 브레이커. |
@@ -74,7 +74,7 @@ src/main/java/com/<org>/ticketreservation/
 └── TicketReservationApplication.java
 ```
 
-**경계 강제**: ArchUnit 테스트
+**경계 강제**: 도메인 패키지가 2개(drop, reservation)뿐인 Cycle 0에서는 ArchUnit을 도입하지 않는다 (right-sized). 패키지가 늘어나는 Cycle 1+에서 다음 규칙으로 도입:
 - `*.domain` → `*.infrastructure.*` 의존 금지
 - 도메인 패키지 간 무분별한 교차 참조 감지
 - 테스트 실패 = 경계 위반 = CI 실패
@@ -178,14 +178,15 @@ Reservation
 - 트랜잭션: 단일, **락 없음** (의도적 — 사이클 1에서 해결)
 - 재고 부족 시 RFC 7807 형식 4xx 응답
 
-### 8.4 테스트 (4종)
+### 8.4 테스트 (3종)
 
 | 유형 | 내용 |
 |------|------|
 | 통합 (정상) | Testcontainers + MySQL, 정상 예약 1건 |
 | 통합 (예외) | 재고 부족 → 4xx + RFC 7807 |
 | **동시성 재현** | `CountDownLatch`로 100 스레드 동시 요청 → **오버셀 발생 확인**. 이 테스트가 "실패 재현으로 성공"하는 것이 MVP 완료 조건 |
-| ArchUnit | 패키지 의존성 규칙 |
+
+> ArchUnit은 도메인 패키지가 늘어나는 Cycle 1+에서 도입한다 (§5 참조).
 
 **Given/When/Then 한글 주석** 필수 (전역 테스트 컨벤션).
 
@@ -198,7 +199,7 @@ Reservation
 
 ### 8.6 MVP DoD (오늘 기준)
 - [ ] `POST /api/drops/{dropId}/reservations` 동작 (수동 curl 확인)
-- [ ] 테스트 4종 통과 (동시성 재현 테스트는 "오버셀 발생 확인"으로 통과)
+- [ ] 테스트 3종 통과 (동시성 재현 테스트는 "오버셀 발생 확인"으로 통과)
 - [ ] CI 그린
 - [ ] 첫 커밋 머지
 - [ ] README 초안 (1-pager) 포함

@@ -47,7 +47,7 @@
 
 - **단일 Gradle 모듈** 유지. 쪼갤 근거가 나타나기 전까진 패키지로만 분리.
 - 패키지: `drop` / `reservation` / `common` (이후 `order` / `payment` / `outbox` 추가 예정)
-- 경계는 **ArchUnit 테스트로 강제** — `src/test/java/com/ticketreservation/architecture/ArchitectureTest.java`
+- 경계는 **ArchUnit 테스트로 강제** — Cycle 0은 생략, 패키지 3개+ 될 때 `src/test/java/com/ticketreservation/architecture/ArchitectureTest.java` 로 도입 (spec §5)
 - 쪼갤 트리거 미발생 시 Capacity 사이클(6)에서 "분리한다면" 문서로 대체 (spec §5)
 
 ## Git 관례
@@ -66,7 +66,7 @@
 
 ## 기술 스택
 
-Java 21 · Spring Boot 3.3 · Gradle Kotlin DSL · JPA(Hibernate) · MySQL 8 · Redis 7 · JUnit 5 · AssertJ · Testcontainers · ArchUnit · Docker Compose · GitHub Actions.
+Java 21 · Spring Boot 3.3 · Gradle Kotlin DSL · JPA(Hibernate) · MySQL 8 · Redis 7 · JUnit 5 · AssertJ · Testcontainers · Docker Compose · GitHub Actions. (ArchUnit · Redis Stream · Prometheus/Grafana/JFR · Toxiproxy · k6 는 이후 사이클에 추가)
 
 이후 사이클 추가 예정: Redis Stream(3) · Prometheus/Grafana/JFR(4/5) · Toxiproxy(3) · k6(1+).
 
