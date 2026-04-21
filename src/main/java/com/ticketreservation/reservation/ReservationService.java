@@ -2,10 +2,9 @@ package com.ticketreservation.reservation;
 
 import com.ticketreservation.drop.DropItem;
 import com.ticketreservation.drop.DropItemRepository;
+import com.ticketreservation.drop.DropNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.util.NoSuchElementException;
 
 @Service
 public class ReservationService {
@@ -30,8 +29,7 @@ public class ReservationService {
     @Transactional
     public Reservation reserve(Long dropItemId, CreateReservationRequest request) {
         DropItem item = dropItemRepository.findById(dropItemId)
-                .orElseThrow(() -> new NoSuchElementException(
-                        "DropItem not found: " + dropItemId));
+                .orElseThrow(() -> new DropNotFoundException(dropItemId));
 
         item.decreaseStock(request.quantity());
         Reservation reservation = Reservation.create(
