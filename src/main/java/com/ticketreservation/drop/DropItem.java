@@ -7,6 +7,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "drop_item")
@@ -25,6 +26,15 @@ public class DropItem extends BaseTimeEntity {
     @Column(nullable = false)
     private int availableStock;
 
+    /**
+     * JPA 낙관적 락 버전. Hibernate 가 UPDATE 시 {@code WHERE id=? AND version=?}
+     * 조건을 자동으로 붙이고, 0 row 변경이면 {@code ObjectOptimisticLockingFailureException}
+     * 을 throw. 동시 수정 시 lost update 를 차단.
+     */
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     protected DropItem() {}
 
     private DropItem(String name, int totalStock) {
@@ -42,10 +52,12 @@ public class DropItem extends BaseTimeEntity {
     }
 
     /**
-     * 재고를 차감한다. 부족하면 예외.
+     * 재고를 차감한다. 부족하면 {@link InsufficientStockException}.
      * <p>
-     * 주의: MVP에서는 락/동시성 방어를 적용하지 않는다.
-     * 동시 호출 시 오버셀이 발생할 수 있으며, 이는 Cycle 1에서 해결한다.
+     * 동시성 보호: 엔티티 레벨에서 {@code @Version} 낙관적 락이 항상 작동한다
+     * (Hibernate 가 UPDATE 시 버전 일치 확인). 락 전략 선택·재시도는
+     * {@link com.ticketreservation.reservation.LockStrategy} /
+     * {@link com.ticketreservation.reservation.ReservationService} 가 담당.
      */
     public void decreaseStock(int quantity) {
         if (quantity <= 0) {
@@ -63,4 +75,5 @@ public class DropItem extends BaseTimeEntity {
     public String getName() { return name; }
     public int getTotalStock() { return totalStock; }
     public int getAvailableStock() { return availableStock; }
+    public long getVersion() { return version; }
 }
