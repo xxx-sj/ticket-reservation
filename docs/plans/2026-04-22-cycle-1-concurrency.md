@@ -39,7 +39,7 @@ scripts/
 experiments/
 └── cycle-1/
     ├── baseline/
-    │   ├── oversell-java-runs.md                              # 기존 오버셀 테스트 5회 반복 수치
+    │   ├── oversell-runs.md                                   # 오버셀 테스트 5회 반복 원자료 (@AfterAll 자동 생성)
     │   └── k6-no-lock.md                                      # k6 no-lock baseline
     ├── optimistic/
     │   ├── k6.md                                              # OPTIMISTIC k6 결과
@@ -138,6 +138,10 @@ src/test/java/com/ticketreservation/reservation/ReservationConcurrencyTest.java
 ## Chunk 1: Baseline 측정 + k6 setup + Level 1 목표 정의
 
 > **Chunk 목적**: Cycle 1의 "측정"을 확보한다. Java 오버셀 테스트를 5회 반복해 수치 분포를 잡고, k6로 TPS/p99를 측정해 baseline 스냅샷을 git에 박는다. 이 수치가 **사이클 종료 기준**이 된다.
+
+> **실행 중 변경 (2026-04-22)**: Task 1.1/1.2를 `@RepeatedTest(5) + @AfterAll` 패턴으로 통합. stdout 로깅 + 외부 bash 5회 loop 대신 **1회 gradle 실행으로 5개 관측 + markdown 자동 생성**. 생성 파일: `experiments/cycle-1/baseline/oversell-runs.md`. 아래 Task 1.1/1.2 본문은 원 계획의 참고용이며 실제 실행은 Task 1.1 상단의 통합 방식으로 진행.
+>
+> **첫 측정 실측**: 재고=50, 동시=100, 5회 전부 `success=100, reservationCount=100, availableStock=39` (락 미적용, 2x 오버셀 재현).
 
 ### Task 1.1: experiments 디렉토리 + 오버셀 테스트 stdout 로깅
 
@@ -791,7 +795,7 @@ public class ReservationService {
 rm src/test/java/com/ticketreservation/reservation/ReservationConcurrencyTest.java
 ```
 
-> 이유: `@Version` 도입 후 "오버셀 재현"은 재현 자체가 불가능 — 동시 수정 시 한쪽이 `OptimisticLockingFailureException`으로 실패하므로. baseline 수치는 `experiments/cycle-1/baseline/oversell-java-runs.md` 에 보존됨. git log로 test 원본 복원 가능.
+> 이유: `@Version` 도입 후 "오버셀 재현"은 재현 자체가 불가능 — 동시 수정 시 한쪽이 `OptimisticLockingFailureException`으로 실패하므로. baseline 수치는 `experiments/cycle-1/baseline/oversell-runs.md` 에 보존됨. git log로 test 원본 복원 가능.
 
 - [ ] **Step 5: 컴파일 + 기존 테스트 (OPTIMISTIC 1회 시도 모드) 실행**
 
