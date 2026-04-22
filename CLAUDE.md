@@ -15,8 +15,26 @@
 
 ## 현재 상태
 
-- **Cycle 0 (MVP)** — 문서 작성 완료, 구현 **착수 대기**
-- 다음 진입점: `docs/plans/2026-04-19-mvp.md` 의 Chunk 1, Task 1.1, Step 1부터
+- **Cycle 0 (MVP) 완료** — 전체 커밋 + `origin/main` 푸시 + CI 그린 + 블로그 2편 초안 (`docs/blog/`)
+- 주요 산출:
+  - `POST /api/drops/{dropId}/reservations` 동작 (201 + Location + JSON body)
+  - 공통 에러 응답 `{status, code, message, errors?}` + `ErrorCode` enum + `BusinessException`
+  - `BaseTimeEntity` (JPA Auditing) — `@EnableJpaAuditing` 활성
+  - 테스트 9건: 정상/실패 3종/도메인 가드 3종/smoke/오버셀 재현
+- **오버셀 baseline** (Cycle 1 출발점): totalStock=50, THREADS=100 → success=100, availableStock=39 (lost update 관측)
+- **다음: Cycle 1 (동시성)** — baseline 측정 → 락 3종 비교
+
+## Cycle 1 진입 시작점
+
+1. `git checkout -b cycle-1-concurrency`
+2. `docs/plans/YYYY-MM-DD-cycle-1-concurrency.md` 작성 (writing-plans 스킬)
+   - 낙관적 락(`@Version`) → 비관적 락(`SELECT FOR UPDATE`) → Redis 분산락 3종
+   - 각 락마다 오버셀 테스트 재실행 + k6 스크립트로 TPS/p99 측정
+3. baseline 측정:
+   - 현 오버셀 테스트 3~5회 반복 실행해 수치 분포 확인
+   - k6 설치 + 동시성 스크립트 작성
+4. 측정값 기반 **Level 1 목표** 정의 (선확정 금지)
+5. 블로그: `docs/blog/YYYY-MM-DD-cycle-1-concurrency.md`
 
 ## 진행 이어가기 (Resume Protocol)
 
@@ -55,7 +73,7 @@
 - **Cycle 0 (MVP)**: `main` 에 직접 커밋
 - **Cycle 1+**: 브랜치 `cycle-N-<topic>` → PR → 머지
 - 커밋 메시지: Conventional Commits (`feat` / `fix` / `refactor` / `perf` / `test` / `docs` / `chore`). 본문 한국어 OK.
-- **GitHub remote 아직 없음**. 필요 시 `gh repo create ticket-reservation --private --source=. --push` 로 연결.
+- **GitHub remote**: `https://github.com/xxx-sj/ticket-reservation.git` (public)
 
 ## 블로그
 
