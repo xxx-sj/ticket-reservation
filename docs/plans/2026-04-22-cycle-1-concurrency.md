@@ -118,20 +118,37 @@ src/test/java/com/ticketreservation/reservation/ReservationConcurrencyTest.java
 
 ---
 
-## Level 1 목표 (Chunk 1 종료 시 채움 — 선확정 금지)
+## Level 1 목표 (2026-04-22 baseline 기반, 사용자 합의 완료)
 
-**정성 목표 (선확정 가능)**
-- [ ] 3종 락 모두에서 오버셀 0건 & availableStock 음수 0회 (정합성).
-- [ ] 동일 k6 시나리오에서 3종 락의 TPS/p99 수치 보고서 확보.
-- [ ] 락 종류별 실패 모드(Optimistic 재시도 소진, Pessimistic 락 타임아웃/deadlock, Redis 락 획득 실패) 문서화.
+**Baseline (Cycle 1 Before)** — 출처: [`experiments/cycle-1/baseline/k6-no-lock.md`](../../experiments/cycle-1/baseline/k6-no-lock.md) · [`oversell-runs.md`](../../experiments/cycle-1/baseline/oversell-runs.md)
 
-**정량 목표 (Chunk 1 baseline 측정 **후** 여기에 채움)**
-- [ ] OPTIMISTIC: p99 ≤ `{baseline_p99 × ?}`, TPS ≥ `{?}`, 재시도율 ≤ `{?}`%.
-- [ ] PESSIMISTIC: p99 ≤ `{?}`, TPS ≥ `{?}`, deadlock ≤ `{?}` 건.
-- [ ] REDIS_DISTRIBUTED: p99 ≤ `{?}`, TPS ≥ `{?}`, 락 획득 실패 ≤ `{?}`%.
-- [ ] 사이클 종료 판정: 위 수치 중 **2개 이상 전략이 오버셀 0 + p99가 baseline 이하**를 달성.
+| 지표 | 값 |
+|------|---:|
+| p99                     | 265 ms |
+| TPS                     | 369 req/s |
+| http_req_failed         | 0% |
+| 오버셀 건수             | 89 (100 reservation vs 11 decrement) |
+| DB `available_stock`    | 89 (시작 100) |
 
-> **주의**: 위 `{?}` 는 Chunk 1 Task 1.5 실행 후 사용자와 함께 확정. 이 플랜 문서의 정량 목표가 `{?}`로 남아있으면 Chunk 2 진입 금지.
+### 정성 목표 (hard, 고정)
+- [ ] 모든 전략에서 **오버셀 0건** & `available_stock ≥ 0` (정합성).
+- [ ] 각 전략의 TPS · p99 · 실패모드를 동일 k6 시나리오로 보고서화.
+- [ ] 실패 모드 문서화 — Optimistic 재시도 소진, Pessimistic 락 타임아웃/deadlock, Redis 락 획득 실패, Atomic `available_stock < qty` 조건 미충족.
+
+### 정량 목표 (soft, baseline 기반)
+
+| 전략 | p99 | TPS | failure 허용 | 주요 실패 모드 |
+|------|----:|----:|-------------:|----------------|
+| **OPTIMISTIC**                      | ≤ 530 ms  (baseline × 2)  | ≥ 200 | ≤ 5%  | `ObjectOptimisticLockingFailureException` 재시도 소진 |
+| **PESSIMISTIC**                     | ≤ 3000 ms (baseline × 11) | ≥ 50  | 0%    | 행락 직렬화 감안 (100 VU × 15–30 ms ≈ 1.5–3 s 예상) |
+| **REDIS_DISTRIBUTED**               | ≤ 530 ms  (baseline × 2)  | ≥ 200 | ≤ 5%  | `tryLock` 타임아웃 → `LockAcquisitionFailureException` |
+| **ATOMIC_CONDITIONAL_UPDATE** ⭐ 신규 | ≤ 400 ms (baseline × 1.5) | ≥ 300 | 0%    | 조건절 `available_stock >= qty` 미충족 → `InsufficientStockException` (409) |
+
+> **⭐ ATOMIC_CONDITIONAL_UPDATE** 는 Chunk 5 비교 단계에서 4번째 전략으로 추가됨 (2026-04-22 합의). JPA rich model 을 우회하는 `@Modifying @Query` 기반 원자 업데이트. 실무 관점을 포트폴리오에 반영하기 위함. 구현/측정 절차는 Chunk 5 상단에 추가 예정.
+
+### 사이클 종료 판정
+- 4 전략 중 **3개 이상이 오버셀 0 + 각 p99 목표 충족**.
+- 목표 미달 전략도 "왜 미달인가" 를 블로그에서 분석 (미달 자체가 학습 소재; 예: PESSIMISTIC p99 3s 초과 시 HikariCP 병목 → Cycle 2 연결).
 
 ---
 
