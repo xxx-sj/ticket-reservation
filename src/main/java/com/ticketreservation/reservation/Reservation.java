@@ -1,5 +1,6 @@
 package com.ticketreservation.reservation;
 
+import com.ticketreservation.common.BaseTimeEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -9,11 +10,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-import java.time.Instant;
-
 @Entity
 @Table(name = "reservation")
-public class Reservation {
+public class Reservation extends BaseTimeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -32,19 +31,14 @@ public class Reservation {
     @Column(nullable = false, length = 16)
     private ReservationStatus status;
 
-    @Column(nullable = false, updatable = false)
-    private Instant createdAt;
-
-    protected Reservation() {
-        // JPA
-    }
+    protected Reservation() {}
 
     private Reservation(Long dropItemId, String userId, int quantity) {
         this.dropItemId = dropItemId;
         this.userId = userId;
         this.quantity = quantity;
         this.status = ReservationStatus.PENDING;
-        this.createdAt = Instant.now();
+        // createdAt/updatedAt 은 JPA Auditing 이 자동 채움
     }
 
     public static Reservation create(Long dropItemId, String userId, int quantity) {
@@ -62,5 +56,4 @@ public class Reservation {
     public String getUserId() { return userId; }
     public int getQuantity() { return quantity; }
     public ReservationStatus getStatus() { return status; }
-    public Instant getCreatedAt() { return createdAt; }
 }

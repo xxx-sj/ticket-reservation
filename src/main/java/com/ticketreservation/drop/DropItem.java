@@ -1,5 +1,6 @@
 package com.ticketreservation.drop;
 
+import com.ticketreservation.common.BaseTimeEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -7,11 +8,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-import java.time.Instant;
-
 @Entity
 @Table(name = "drop_item")
-public class DropItem {
+public class DropItem extends BaseTimeEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -26,23 +25,13 @@ public class DropItem {
     @Column(nullable = false)
     private int availableStock;
 
-    @Column(nullable = false, updatable = false)
-    private Instant createdAt;
-
-    @Column(nullable = false)
-    private Instant updatedAt;
-
-    protected DropItem() {
-        // JPA
-    }
+    protected DropItem() {}
 
     private DropItem(String name, int totalStock) {
         this.name = name;
         this.totalStock = totalStock;
         this.availableStock = totalStock;
-        Instant now = Instant.now();
-        this.createdAt = now;
-        this.updatedAt = now;
+        // createdAt/updatedAt 은 JPA Auditing 이 자동 채움
     }
 
     public static DropItem create(String name, int totalStock) {
@@ -67,13 +56,11 @@ public class DropItem {
                     "재고 부족: available=" + availableStock + ", requested=" + quantity);
         }
         this.availableStock -= quantity;
-        this.updatedAt = Instant.now();
+        // updatedAt 은 @LastModifiedDate + @PreUpdate 로 자동 갱신
     }
 
     public Long getId() { return id; }
     public String getName() { return name; }
     public int getTotalStock() { return totalStock; }
     public int getAvailableStock() { return availableStock; }
-    public Instant getCreatedAt() { return createdAt; }
-    public Instant getUpdatedAt() { return updatedAt; }
 }
