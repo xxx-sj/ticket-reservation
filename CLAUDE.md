@@ -15,26 +15,44 @@
 
 ## 현재 상태
 
-- **Cycle 0 (MVP) 완료** — 전체 커밋 + `origin/main` 푸시 + CI 그린 + 블로그 2편 초안 (`docs/blog/`)
-- 주요 산출:
+- **Cycle 0 (MVP) 완료** + **Cycle 1 (동시성) 완료** — `cycle-1-concurrency` 브랜치, PR 준비
+- Cycle 0 산출물:
   - `POST /api/drops/{dropId}/reservations` 동작 (201 + Location + JSON body)
   - 공통 에러 응답 `{status, code, message, errors?}` + `ErrorCode` enum + `BusinessException`
-  - `BaseTimeEntity` (JPA Auditing) — `@EnableJpaAuditing` 활성
-  - 테스트 9건: 정상/실패 3종/도메인 가드 3종/smoke/오버셀 재현
-- **오버셀 baseline** (Cycle 1 출발점): totalStock=50, THREADS=100 → success=100, availableStock=39 (lost update 관측)
-- **다음: Cycle 1 (동시성)** — baseline 측정 → 락 3종 비교
+  - `BaseTimeEntity` (JPA Auditing)
+- Cycle 1 산출물:
+  - `LockStrategy` enum — `PESSIMISTIC` (default) + `ATOMIC_CONDITIONAL_UPDATE`
+  - `DropItemRepository.findByIdForUpdate` (비관적 락) + `decreaseStockIfEnough` (조건부 원자 UPDATE)
+  - 동시성 회귀 테스트 2종 (`ReservationPessimisticLockConcurrencyTest`, `ReservationAtomicUpdateConcurrencyTest`)
+  - 실측 환경: docker MySQL `cpus=2, mem_limit=1g` + bootRun JVM `-Xms512m -Xmx512m -XX:ActiveProcessorCount=2` (AWS t4g.micro 근사)
+  - `experiments/cycle-1/` — baseline / pessimistic / atomic k6 측정 + comparison.md
+  - `docs/blog/2026-04-23-cycle-1-concurrency.md` 블로그 초안
+  - 배제된 전략 2종 (낙관적 락 — Chunk 2, Redis 분산락 — Chunk 4) 배제 근거 플랜 문서에 기록
+- **Cycle 1 최종 수치** (100 VU × 1 iter, 재고 100):
+  | | baseline | PESSIMISTIC | ATOMIC |
+  |---|---:|---:|---:|
+  | p99 | 541ms | 759ms | 588ms |
+  | TPS | 182 | 130 | 168 |
+  | 오버셀 | 89 | 0 | 0 |
+- **다음: Cycle 2 (쿼리/인덱스 + HikariCP)** — PR 머지 후 브랜치 생성
 
-## Cycle 1 진입 시작점
+## Cycle 2 진입 시작점
 
-1. `git checkout -b cycle-1-concurrency`
-2. `docs/plans/YYYY-MM-DD-cycle-1-concurrency.md` 작성 (writing-plans 스킬)
-   - 낙관적 락(`@Version`) → 비관적 락(`SELECT FOR UPDATE`) → Redis 분산락 3종
-   - 각 락마다 오버셀 테스트 재실행 + k6 스크립트로 TPS/p99 측정
-3. baseline 측정:
-   - 현 오버셀 테스트 3~5회 반복 실행해 수치 분포 확인
-   - k6 설치 + 동시성 스크립트 작성
-4. 측정값 기반 **Level 1 목표** 정의 (선확정 금지)
-5. 블로그: `docs/blog/YYYY-MM-DD-cycle-1-concurrency.md`
+1. Cycle 1 PR 머지 후 `git checkout main && git pull`
+2. `git checkout -b cycle-2-query-index`
+3. `docs/plans/YYYY-MM-DD-cycle-2-query-index.md` 작성 (writing-plans 스킬)
+   - 대량 시드 (수십만 row, 현실적 80/20 분포)
+   - slow query 유발 → 인덱스 설계 → HikariCP 튜닝
+4. baseline 측정:
+   - 주요 조회/쿼리 EXPLAIN
+   - HikariCP 기본값 (pool=10, connectionTimeout 등) 수치 기록
+5. 측정값 기반 **Level 1 목표** 정의 (선확정 금지)
+6. 블로그: `docs/blog/YYYY-MM-DD-cycle-2-query-index.md`
+
+**Cycle 1 에서 파생된 열린 질문 (Cycle 2 에서 검증)**:
+- HikariCP `maximum-pool-size` 10 → 20 올리면 PESSIMISTIC TPS 얼마나 오르나? DB 쪽 병목이 먼저 오나?
+- InnoDB `innodb_buffer_pool_size` 튜닝 영향?
+- 격리 수준 REPEATABLE_READ → READ_COMMITTED 변경 시 gap lock 영향? (단일 row 엔 작지만 범위 조회 시 유의미)
 
 ## 진행 이어가기 (Resume Protocol)
 
@@ -84,9 +102,9 @@
 
 ## 기술 스택
 
-Java 21 · Spring Boot 3.3 · Gradle Kotlin DSL · JPA(Hibernate) · MySQL 8 · Redis 7 · JUnit 5 · AssertJ · Testcontainers · Docker Compose · GitHub Actions. (ArchUnit · Redis Stream · Prometheus/Grafana/JFR · Toxiproxy · k6 는 이후 사이클에 추가)
+Java 21 · Spring Boot 3.3 · Gradle Kotlin DSL · JPA(Hibernate) · MySQL 8 · Redis 7 · JUnit 5 · AssertJ · Testcontainers · Docker Compose · GitHub Actions · **k6** (Cycle 1 에서 도입).
 
-이후 사이클 추가 예정: Redis Stream(3) · Prometheus/Grafana/JFR(4/5) · Toxiproxy(3) · k6(1+).
+이후 사이클 추가 예정: Redis Stream(3) · Prometheus/Grafana/JFR(4/5) · Toxiproxy(3) · ArchUnit(패키지 3+ 되면).
 
 ## 제외 범위 (영구)
 
