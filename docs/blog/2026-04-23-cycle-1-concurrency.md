@@ -221,26 +221,17 @@ public void reserveAndPay(...) {
 
 **단일 유스케이스 "재고 차감만" 서비스라면 조건부 원자 UPDATE 가 정답**. 이건 정직하게 블로그에 남긴다. 도구 선택은 **현재 요구** 가 아니라 **곧 오는 요구** 까지 보고 해야 한다는 것이 이 사이클의 핵심 학습이다.
 
-## 8. 남은 한계 + 다음 사이클 예고
-
-### 이번 사이클 범위 밖
+## 8. 남은 한계
 
 - **HikariCP pool = 10** 이 측정치의 상한을 규정. pool 을 20 으로 올리면 비관적 락 TPS 가 실제로 얼마나 오르나? DB 가 먼저 병목이 오나? → **Cycle 2 핵심 실험**
 - **InnoDB 격리 수준** 을 REPEATABLE_READ → READ_COMMITTED 로 낮추면 gap lock 이 사라짐. 단일 row 시나리오엔 영향 작지만 범위 조회 시 유의미 → Cycle 2
 - **조건부 원자 UPDATE 를 다중 인스턴스 · 수천 VU 규모** 에서 측정하면? 본 측정은 단일 인스턴스 100 VU → Cycle 6 (Capacity Planning) 에서 재현
 
-### 다음 사이클 (Cycle 2 — 쿼리 · 인덱스 · HikariCP)
+## AI 하네스 회고 — AI 가 도운 부분 vs 내가 판단한 부분
 
-- 대량 시드(수십만 row) 로 slow query 유발
-- 인덱스 설계로 베이스라인 튜닝
-- HikariCP 파라미터 튜닝 (max pool, timeouts, leak detection)
-- 오늘 얻은 락 수치가 풀 크기에 따라 어떻게 변하는지 관찰
+이 프로젝트는 Claude Code 와 짝으로 작업 중이다. 사이클마다 **"AI 가 도운 부분 vs 내가 판단한 부분"** 을 1 페이지로 남긴다.
 
-## 부록 — AI 협업 회고
-
-이 프로젝트는 Claude Code 와 짝으로 작업 중이다. 사이클마다 "AI 가 도운 부분 vs 내가 판단한 부분" 을 1 페이지로 남긴다.
-
-### AI 가 도운 부분
+**AI 가 도운 부분**
 
 - 각 락 전략의 구조적 차이 설명 (DB 왕복 수, 락 보유 시간, tx 길이 등)
 - TDD 흐름 (Red → Green) 코드 스캐폴딩
@@ -248,7 +239,7 @@ public void reserveAndPay(...) {
 - 서브에이전트 리뷰로 flaky 위험 탐지 (HikariCP pool 이 병목이 될 가능성 등)
 - k6 시나리오 초안, 측정 md 템플릿
 
-### 내가 판단한 부분
+**내가 판단한 부분 (AI 제안을 거부하거나 수정)**
 
 - **"3종 비교" 프레임 포기** — 낙관적 락 · Redis 분산락 둘 다 "도구 적합성" 관점에서 배제. AI 는 원 계획을 성실히 따르는 쪽이었지만, "이 프레임이 이 프로젝트에 맞지 않는다" 는 판단은 내가 했다.
 - **호스트 그대로 측정 → AWS 소형 근사로 축소** — AI 초안은 호스트 그대로였지만, 그러면 수치가 "여유롭게" 나와 비교 의미가 약함. 제약 환경 적용을 내가 주장.
@@ -256,12 +247,19 @@ public void reserveAndPay(...) {
 - **GC 세부 플래그 연기** — AI 가 "방어적으로" 붙이려던 `AlwaysPreTouch` · `HeapDumpOnOutOfMemoryError` · `MaxMetaspaceSize` 같은 것들을 Cycle 5 (GC/OOM) 주제로 연기.
 - **2중 방어 (Redis + 행락) 제안 거절** — 내가 "그럼 Redis 가 redundant 아닌가" 라고 짚은 뒤 AI 가 동의해 배제 쪽으로 전환.
 
-### 얻은 인사이트
+**얻은 인사이트**
 
 AI 는 원 계획을 성실히 구현해준다. 하지만 **"이 계획 조항 자체가 이 유스케이스에 맞나?"** 를 재검토하는 역할은 사람이 맡아야 한다. "AI 의 제안을 무조건 받거나 의심하는" 이분법이 아니라, **"현재 설계 결정이 로드맵 전체와 일관되는가?"** 라는 구체 질문으로 필터링하는 흐름이 이번 사이클에도 계속 유효했다.
 
 또 하나: **시도해서 배제한 것이 처음부터 안 하는 것보다 강력하다**. 낙관적 락은 실제로 구현해보고 flaky 까지 관측한 뒤 배제했고, Redis 는 설계 검토 단계에서 "왜 맞지 않는지" 를 구체화한 뒤 배제했다. 둘 다 커밋 로그와 플랜 문서에 궤적이 남고, 그게 블로그의 설득력이 된다.
 
+## 다음 예고 — Cycle 2 (쿼리/인덱스 + HikariCP)
+
+- 대량 시드(수십만 row, 현실적 80/20 분포) 로 slow query 유발
+- 인덱스 설계로 베이스라인 튜닝
+- HikariCP 파라미터 튜닝 (max pool, timeouts, leak detection)
+- 이번 사이클에서 얻은 락 수치가 풀 크기에 따라 어떻게 변하는지 관찰
+
 ---
 
-*다음 사이클: Cycle 2 — 쿼리 · 인덱스 · HikariCP*
+*Repo: [ticket-reservation](https://github.com/xxx-sj/ticket-reservation) · Spec: [docs/specs/](https://github.com/xxx-sj/ticket-reservation/tree/main/docs/specs) · Plan: [docs/plans/](https://github.com/xxx-sj/ticket-reservation/tree/main/docs/plans) · Experiments: [experiments/cycle-1/](https://github.com/xxx-sj/ticket-reservation/tree/main/experiments/cycle-1)*
