@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType;
 import jakarta.persistence.QueryHint;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
@@ -27,4 +28,23 @@ public interface DropItemRepository extends JpaRepository<DropItem, Long> {
     @QueryHints({@QueryHint(name = "jakarta.persistence.lock.timeout", value = "3000")})
     @Query("SELECT d FROM DropItem d WHERE d.id = :id")
     Optional<DropItem> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * 조건부 원자 감산 — {@code UPDATE ... WHERE id=? AND available_stock >= qty}.
+     *
+     * <p>한 SQL 문장에 "재고 충분한가?" 조건 + 감산을 묶어 원자 처리.
+     * InnoDB 가 UPDATE 실행 중 row lock 을 찰나만 잡으므로 애플리케이션 레벨 락 불필요.
+     * SELECT 가 없어 왕복 1회 + tx 길이 최소.
+     *
+     * <p>반환값 = 영향받은 row 수:
+     * <ul>
+     *   <li>{@code 1} — 재고 충분, 감산 성공</li>
+     *   <li>{@code 0} — 재고 부족 (조건절 미충족) 또는 드롭 없음 → 호출자가
+     *       {@link InsufficientStockException} 등으로 변환</li>
+     * </ul>
+     */
+    @Modifying
+    @Query("UPDATE DropItem d SET d.availableStock = d.availableStock - :quantity " +
+           "WHERE d.id = :id AND d.availableStock >= :quantity")
+    int decreaseStockIfEnough(@Param("id") Long id, @Param("quantity") int quantity);
 }
