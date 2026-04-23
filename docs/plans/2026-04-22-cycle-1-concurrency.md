@@ -133,22 +133,23 @@ src/test/java/com/ticketreservation/reservation/ReservationConcurrencyTest.java
 ### 정성 목표 (hard, 고정)
 - [ ] 모든 전략에서 **오버셀 0건** & `available_stock ≥ 0` (정합성).
 - [ ] 각 전략의 TPS · p99 · 실패모드를 동일 k6 시나리오로 보고서화.
-- [ ] 실패 모드 문서화 — Pessimistic 락 타임아웃/deadlock, Redis 락 획득 실패, Atomic `available_stock < qty` 조건 미충족.
+- [ ] 실패 모드 문서화 — Pessimistic 락 타임아웃/deadlock, Atomic `available_stock < qty` 조건 미충족.
 
 ### 정량 목표 (soft, baseline 기반)
 
 | 전략 | p99 | TPS | failure 허용 | 주요 실패 모드 |
 |------|----:|----:|-------------:|----------------|
 | **PESSIMISTIC**                     | ≤ 3000 ms (baseline × 11) | ≥ 50  | 0%    | 행락 직렬화 감안 (100 VU × 15–30 ms ≈ 1.5–3 s 예상) |
-| **REDIS_DISTRIBUTED**               | ≤ 530 ms  (baseline × 2)  | ≥ 200 | ≤ 5%  | `tryLock` 타임아웃 → `LockAcquisitionFailureException` |
 | **ATOMIC_CONDITIONAL_UPDATE**       | ≤ 400 ms (baseline × 1.5) | ≥ 300 | 0%    | 조건절 `available_stock >= qty` 미충족 → `InsufficientStockException` (409) |
 
 > **OPTIMISTIC 제외** — Chunk 2 결정(2026-04-23): hot row + high contention 전제 불일치로 배제. 상세 근거는 Chunk 2 섹션 참조.
 >
+> **REDIS_DISTRIBUTED 제외** — Chunk 4 결정(2026-04-23): 단일 DB · 단일 서비스 환경에선 PESSIMISTIC 이 이미 모든 인스턴스 간 직렬화를 보장. Pure Redis 락은 split-brain 위험, Redis + 행락은 redundant. 상세 근거는 Chunk 4 섹션 참조.
+>
 > **ATOMIC_CONDITIONAL_UPDATE** 는 Chunk 5 비교 단계에서 추가됨 (2026-04-22 합의). JPA rich model 을 우회하는 `@Modifying @Query` 기반 원자 업데이트. 실무 관점 포트폴리오 보강.
 
 ### 사이클 종료 판정
-- 3 전략 모두 **오버셀 0 + 각 p99 목표 충족**.
+- 2 전략 모두 **오버셀 0 + 각 p99 목표 충족**.
 - 목표 미달 전략도 "왜 미달인가" 를 블로그에서 분석 (미달 자체가 학습 소재; 예: PESSIMISTIC p99 3s 초과 시 HikariCP 병목 → Cycle 2 연결).
 
 ---
@@ -1624,9 +1625,41 @@ git commit -m "docs(experiments): cycle-1 PESSIMISTIC k6 측정 + 격리/락 관
 
 ---
 
-## Chunk 4: REDIS_DISTRIBUTED 분산락 (Redisson)
+## Chunk 4: Redis 분산락 검토 후 배제 (구현 없음)
 
-> **Chunk 목적**: 분산 환경(다중 앱 인스턴스)에서 동시성 제어를 수행할 수 있는 Redis 분산락을 도입한다. 단일 DB는 PESSIMISTIC으로 충분하지만, 앱 스케일아웃 시 DB는 병목이 되므로 "락을 DB 밖으로 꺼내는" 패턴을 학습한다.
+> **결정 기록 (2026-04-23)**: 원래 Chunk 4 는 "Redisson 분산락 구현 + 측정" 이었으나, 설계 논의 중 **본 유스케이스(단일 DB · 단일 서비스, hot row 재고 차감) 에 Redis 분산락이 부적합** 하다고 판단하여 **전면 배제** 로 전환.
+
+### 배제 근거
+
+1. **단일 DB · 단일 서비스 환경에서 PESSIMISTIC (SELECT FOR UPDATE) 이 이미 완결된 해법**. 모든 앱 인스턴스가 같은 DB 에 접근하므로, DB 행락이 그 자체로 인스턴스 간 직렬화까지 보장한다. Redis 층 추가로 얻는 정합성 이득은 0.
+2. **Redis 분산락 단독 사용은 split-brain 위험 내포**. lease 기반이라 GC pause / 네트워크 지연 / lease 만료 중 작업 지연 시 두 스레드가 동시에 크리티컬 섹션에 진입할 수 있음. watchdog 으로 완화 가능하지만 근본 제거 안 됨. 우리 시나리오(재고 차감)는 정합성이 핵심이라 이 위험을 감수할 근거 없음.
+3. **Redis + 행락 병행(2중 방어) 은 redundant**. DB 행락이 이미 직렬화 보장하는데 Redis 층을 추가로 둘 실무 이유 없음. Redis 층의 "DB 커넥션 풀 절약" 이점도 행락을 같이 걸면 사라짐.
+4. **Redis 분산락의 본래 용도는 다름**. 다중 DB / sharded DB, DB 외 자원 조율(cron leader 선출, 외부 API 레이트 제한), 서비스 메시 수준 조율, 오래 걸리는 배타 작업 등. 우리 유스케이스(단일 DB row 직렬화) 는 이 중 어떤 것에도 해당 안 됨.
+
+### 학습 결론
+
+Redis 분산락은 **"이 프로젝트 재고 차감 유스케이스" 에 맞는 도구가 아니다**. 낙관적 락이 "경합률 높을 때 부적합" 이었던 것처럼, 분산락도 "본래 용도 밖에서 억지로 쓰면 득보다 실이 큰" 도구.
+
+실무 시니어 관점: **도구 선택은 "3종 비교" 같은 교재적 프레임으로 하지 않고, 유스케이스의 실제 요구(분산성 · 정합성 · 성능 · 운영 복잡도)로 평가해야 한다.**
+
+### 후속
+
+- **Cycle 1 실제 구현**: PESSIMISTIC 1종 (완료) + Chunk 5 에서 ATOMIC_CONDITIONAL_UPDATE 추가로 **2종 비교**.
+- Redis 는 **Cycle 3 (캐시 · MQ · 장애 대응)** 에서 본래 용도(재고 캐시, 이벤트 Stream, Pub/Sub)로 도입 예정.
+- 향후 **다중 DB / sharded / 다중 서비스 환경** 이 생기면 그때 Redis 분산락 재평가.
+
+### 블로그 서술 지점
+
+"Cycle 1 락 3종 비교를 원래 계획했으나 실제로는:
+- 낙관적 락 — hot row 전제 불일치로 배제 (Chunk 2)
+- 비관적 락 — 채택
+- Redis 분산락 — 단일 DB · 단일 서비스 환경에서 PESSIMISTIC 과 대비되는 이점 없음, 또는 (pure 사용 시) split-brain 위험으로 배제
+
+**실제 구현은 1종 (+ Chunk 5 의 ATOMIC)**. '3종 비교' 프레임을 강행하기보다 '도구 선택 기준' 을 기록하는 것이 포트폴리오 가치가 높다."
+
+---
+
+> 📜 **이하 Task 4.x 본문은 이력 보존용 원 계획이며 실제로 실행하지 않았음.**
 
 ### Task 4.1: Redisson 의존 + Redis Testcontainer + application.yml
 
