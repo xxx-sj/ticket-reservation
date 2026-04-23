@@ -42,10 +42,14 @@ public class DropItem extends BaseTimeEntity {
     }
 
     /**
-     * 재고를 차감한다. 부족하면 예외.
+     * 재고를 차감한다. 부족하면 {@link InsufficientStockException}.
      * <p>
-     * 주의: MVP에서는 락/동시성 방어를 적용하지 않는다.
-     * 동시 호출 시 오버셀이 발생할 수 있으며, 이는 Cycle 1에서 해결한다.
+     * 동시성 보호는 상위 계층({@code ReservationService} + PESSIMISTIC 락) 이 담당.
+     * {@link DropItemRepository#findByIdForUpdate} 로 로드된 엔티티에서만 호출해야
+     * 경합 조건 하에서도 정합성이 보장된다.
+     * <p>
+     * 낙관적 락(@Version) 은 hot row 전제 불일치로 배제함
+     * (근거: {@code docs/plans/2026-04-22-cycle-1-concurrency.md} Chunk 2).
      */
     public void decreaseStock(int quantity) {
         if (quantity <= 0) {
