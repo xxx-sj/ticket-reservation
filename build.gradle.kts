@@ -46,3 +46,19 @@ tasks.withType<JavaCompile> {
     options.encoding = "UTF-8"
     options.compilerArgs.add("-parameters")
 }
+
+// bootRun JVM 제약 — AWS EC2 t4g.micro (2 vCPU / 1 GB) 근사치.
+// 호스트가 너무 크면 JVM 이 "고성능 서버" 로 동작해 스레드 풀·GC 병렬성이 과다 →
+// 측정 수치가 실제 소형 운영 서버보다 유리하게 찍힘.
+//
+// -Xms == -Xmx : heap 512MB 로 시작부터 고정 (런타임 확장 없음, OOM fail-fast)
+// ActiveProcessorCount=2 : JVM 내부 스레드/GC 풀 크기를 2코어 기준으로 (힌트, OS 스케줄링은 못 막음)
+//
+// GC 세부 튜닝(AlwaysPreTouch, HeapDump 등) 은 Cycle 5 에서.
+tasks.named<org.springframework.boot.gradle.tasks.run.BootRun>("bootRun") {
+    jvmArgs = listOf(
+        "-Xms512m",
+        "-Xmx512m",
+        "-XX:ActiveProcessorCount=2"
+    )
+}
