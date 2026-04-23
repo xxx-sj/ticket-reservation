@@ -18,6 +18,3 @@ spring:
 
 server:
   port: 8080
-
-reservation:
-  lock-strategy: OPTIMISTIC   # OPTIMISTIC | PESSIMISTIC | REDIS_DISTRIBUTED (Cycle 1)
