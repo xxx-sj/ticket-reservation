@@ -133,21 +133,22 @@ src/test/java/com/ticketreservation/reservation/ReservationConcurrencyTest.java
 ### 정성 목표 (hard, 고정)
 - [ ] 모든 전략에서 **오버셀 0건** & `available_stock ≥ 0` (정합성).
 - [ ] 각 전략의 TPS · p99 · 실패모드를 동일 k6 시나리오로 보고서화.
-- [ ] 실패 모드 문서화 — Optimistic 재시도 소진, Pessimistic 락 타임아웃/deadlock, Redis 락 획득 실패, Atomic `available_stock < qty` 조건 미충족.
+- [ ] 실패 모드 문서화 — Pessimistic 락 타임아웃/deadlock, Redis 락 획득 실패, Atomic `available_stock < qty` 조건 미충족.
 
 ### 정량 목표 (soft, baseline 기반)
 
 | 전략 | p99 | TPS | failure 허용 | 주요 실패 모드 |
 |------|----:|----:|-------------:|----------------|
-| **OPTIMISTIC**                      | ≤ 530 ms  (baseline × 2)  | ≥ 200 | ≤ 5%  | `ObjectOptimisticLockingFailureException` 재시도 소진 |
 | **PESSIMISTIC**                     | ≤ 3000 ms (baseline × 11) | ≥ 50  | 0%    | 행락 직렬화 감안 (100 VU × 15–30 ms ≈ 1.5–3 s 예상) |
 | **REDIS_DISTRIBUTED**               | ≤ 530 ms  (baseline × 2)  | ≥ 200 | ≤ 5%  | `tryLock` 타임아웃 → `LockAcquisitionFailureException` |
-| **ATOMIC_CONDITIONAL_UPDATE** ⭐ 신규 | ≤ 400 ms (baseline × 1.5) | ≥ 300 | 0%    | 조건절 `available_stock >= qty` 미충족 → `InsufficientStockException` (409) |
+| **ATOMIC_CONDITIONAL_UPDATE**       | ≤ 400 ms (baseline × 1.5) | ≥ 300 | 0%    | 조건절 `available_stock >= qty` 미충족 → `InsufficientStockException` (409) |
 
-> **⭐ ATOMIC_CONDITIONAL_UPDATE** 는 Chunk 5 비교 단계에서 4번째 전략으로 추가됨 (2026-04-22 합의). JPA rich model 을 우회하는 `@Modifying @Query` 기반 원자 업데이트. 실무 관점을 포트폴리오에 반영하기 위함. 구현/측정 절차는 Chunk 5 상단에 추가 예정.
+> **OPTIMISTIC 제외** — Chunk 2 결정(2026-04-23): hot row + high contention 전제 불일치로 배제. 상세 근거는 Chunk 2 섹션 참조.
+>
+> **ATOMIC_CONDITIONAL_UPDATE** 는 Chunk 5 비교 단계에서 추가됨 (2026-04-22 합의). JPA rich model 을 우회하는 `@Modifying @Query` 기반 원자 업데이트. 실무 관점 포트폴리오 보강.
 
 ### 사이클 종료 판정
-- 4 전략 중 **3개 이상이 오버셀 0 + 각 p99 목표 충족**.
+- 3 전략 모두 **오버셀 0 + 각 p99 목표 충족**.
 - 목표 미달 전략도 "왜 미달인가" 를 블로그에서 분석 (미달 자체가 학습 소재; 예: PESSIMISTIC p99 3s 초과 시 HikariCP 병목 → Cycle 2 연결).
 
 ---
@@ -520,9 +521,36 @@ git commit -m "docs(plan): Cycle 1 Level 1 정량 목표 확정 (baseline 기반
 
 ---
 
-## Chunk 2: LockStrategy enum + `@Version` + OPTIMISTIC (재시도 포함)
+## Chunk 2: 낙관적 락 검토 후 배제 (구현 없음)
 
-> **Chunk 목적**: 전략 스위치 인프라를 세우고 첫 락인 낙관적 락을 구현한다. 이 chunk에서 `@Version`을 도입하므로 기존 `ReservationConcurrencyTest`(오버셀 재현용)는 더 이상 의미가 없어 삭제한다 — baseline 수치는 이미 `experiments/`에 영구 보존됨.
+> **결정 기록 (2026-04-23)**: 원래 Chunk 2 는 "LockStrategy enum + `@Version` + OPTIMISTIC 재시도" 였으나, 구현 도중 **본 유스케이스(재고 차감 = hot row + high contention) 에 낙관적 락이 부적절** 하다고 판단하여 **전면 배제** 로 전환.
+
+### 배제 근거
+
+1. **낙관적 락의 전제는 "충돌이 드물 것"**. 우리 유스케이스는 재고 50 에 100 VU 동시 접근 = 경합률 200%. 전제가 정반대.
+2. **재시도 소진 위험**. MAX_RETRIES=5, backoff [0,10,25,50,100]ms 로도 CI 느린 환경에선 일부 스레드가 5회 모두 "UPDATE 경쟁 실패" → 정상 요청 거부 + 테스트 flaky.
+3. **실무 판단**: 핫로우엔 직렬화(비관적/Redis) 또는 원자 UPDATE 가 맞는 도구.
+
+### 학습 결론
+
+낙관적 락은 **저경합 유스케이스** (사용자 프로필 수정, 문서 편집, 주문 상태 전이 등) 에서 강함. 핫 리소스엔 비적합.
+
+### 궤적 (git log)
+
+- `12b96d6` — feat: LockStrategy enum + @Version + switch (1회 시도)
+- `6dd10ed` — refactor: Executor 분리 + 재시도 루프
+- `bb86894` — revert: 낙관적 락 제거 (cleanup)
+
+궤적 자체가 "시도 → 경합 실패 경험 → 배제" 의 증거. 블로그 소재로 보존.
+
+### 후속
+
+- **Chunk 3 (비관적 락) 이 Cycle 1 의 실질적인 첫 락 구현**.
+- 비교 매트릭스(Chunk 5) 는 비관/Redis/원자 3종. 낙관적은 "왜 배제했나" 섹션으로만 언급.
+
+---
+
+> 📜 **이하 Task 2.1 ~ 2.5 본문은 이력 보존용 원 계획이며 실제로 실행하지 않았음.**
 
 ### Task 2.1: LockStrategy enum + application.yml 설정 + Service switch 뼈대
 
